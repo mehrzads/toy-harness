@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Claude Code Works</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&family=Caveat:wght@600&display=swap">
+<style>
+/* Deck: full-window 16:9 slides on lab graph paper, letterboxed. Add slides as <section class="slide"> inside #deck.
+   Sizing: 1cqw = 1% of slide width. Full-slide SVGs use viewBox 0 0 1600 900, so 1cqw = 16 SVG units. */
+:root {
+  --paper: #E8EDF1;
+  --grid: #D2DBE3;
+  --grid-major: #BFCBD6;
+  --ink: #18273A;
+  --pencil: #556273;
+  --highlighter: #F4DE3A;
+  --cobalt: #1F4FBF;
+  --frame: #CBD4DC;
+  --night: #0E1724;
+  --sheet: #FBFCFD;
+  --line: #B9C3CD;
+  --display: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --hand: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--frame); color: var(--ink); overflow: hidden; }
+
+#deck { position: fixed; inset: 0; display: grid; place-items: center; }
+.slide {
+  --bg-grid: var(--grid); --bg-major: var(--grid-major);
+  position: absolute;
+  width: min(100vw, calc(100vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--bg-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg-major) 1px, transparent 1px),
+    linear-gradient(var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+  background-size: 5% 8.889%, 5% 8.889%, 1% 1.778%, 1% 1.778%;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* Lighter grid behind dense text */
+.slide.quiet { --bg-grid: #DEE4EA; --bg-major: #D2DAE2; }
+.slide.current { visibility: visible; }
+.slide > svg.full { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+
+/* Header: eyebrow + title, same place on every slide */
+.hd { position: absolute; left: 5cqw; top: 3.4cqw; right: 5cqw; display: grid; gap: .5cqw; }
+.h-eyebrow { font: 500 1.05cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--pencil); }
+.h-title { margin: 0; font: 400 3.6cqw/1.05 var(--display); letter-spacing: -.01em; color: var(--ink); text-wrap: balance; }
+.h-title i { font-style: italic; }
+.credit { position: absolute; left: 5cqw; right: 5cqw; bottom: 2cqw; font: 400 1cqw/1.35 var(--mono); color: var(--pencil); }
+.credit.unofficial::before { content: "UNOFFICIAL · "; color: var(--cobalt); font-weight: 500; }
+
+/* Cover slide */
+.cover { position: absolute; left: 5cqw; right: 5cqw; top: 50%; transform: translateY(-50%); display: grid; gap: 1.4cqw; }
+.cover .h-title { font-size: 6cqw; }
+.cover .lede { margin: 0; font: 400 1.6cqw/1.4 var(--body); color: var(--pencil); max-width: 48ch; }
+
+/* Builds: any element with data-step="n" appears on the nth → press */
+[data-step] { transition: opacity .3s; }
+.pending { opacity: 0 !important; }
+/* entering a slide resets its builds instantly, so the built state never flashes */
+.instant [data-step], .instant .ln { transition: none !important; }
+
+/* Numbered steps (only for real sequences) */
+
+/* Unordered claims (bold lead + sentence) */
+.claims { position: absolute; left: 67cqw; right: 5cqw; top: 15cqw; display: grid; gap: 2cqw; align-content: start; }
+.claims p { margin: 0; font: 400 1.4cqw/1.45 var(--body); color: var(--ink); }
+.claims b { font-weight: 600; display: block; font-size: 1.12em; margin-bottom: .2cqw; }
+.claims ul { margin: 0; padding-left: 1.2em; display: grid; gap: .15cqw; }
+
+/* Takeaway box at the bottom */
+.outcome { position: absolute; left: 47cqw; right: 5cqw; bottom: 5.4cqw; padding: 1.1cqw 1.4cqw; border-left: .35cqw solid var(--cobalt); background: color-mix(in srgb, var(--sheet) 88%, transparent); font: 400 1.35cqw/1.45 var(--body); }
+.outcome.wide { left: 5cqw; }
+.outcome b { font-weight: 600; }
+.outcome .k { display: block; font: 500 1cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--pencil); margin-bottom: .3cqw; }
+
+/* ---------- Claude Code deck ---------- */
+.hl { background: linear-gradient(transparent 12%, color-mix(in srgb, var(--highlighter) 75%, transparent) 12% 88%, transparent 88%); padding: 0 .15em; }
+.hand { font: 600 2cqw var(--hand); color: var(--cobalt); }
+svg .lbl { font: 500 18px var(--mono); letter-spacing: .12em; text-transform: uppercase; fill: var(--pencil); }
+svg .bt { font: 400 24px var(--body); fill: var(--ink); }
+svg .bt.dim { fill: var(--pencil); }
+svg .bt.sm { font-size: 20px; }
+svg .mono { font: 500 19px var(--mono); fill: var(--ink); }
+svg .disp { font: 400 36px var(--display); fill: var(--ink); }
+svg .disp.it { font-style: italic; }
+svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
+.box { fill: var(--sheet); stroke: var(--line); stroke-width: 1.5; }
+.box.ink { stroke: var(--ink); stroke-width: 2; }
+.harness { fill: color-mix(in srgb, var(--sheet) 55%, transparent); stroke: var(--ink); stroke-width: 2; stroke-dasharray: 10 8; }
+.modelblock { fill: var(--ink); }
+.modelname { font: 400 64px var(--display); font-style: italic; fill: var(--paper); }
+.modelsub { font: 500 17px var(--mono); letter-spacing: .1em; fill: #AFC0D2; }
+.arr { fill: none; stroke: var(--ink); stroke-width: 2; }
+.arr.c { stroke: var(--cobalt); stroke-width: 2.6; }
+.hlrect { fill: var(--highlighter); opacity: .7; mix-blend-mode: multiply; }
+
+/* Terminal and code */
+.code { position: absolute; left: 5cqw; top: 13.5cqw; width: 52cqw; margin: 0; padding: 1.6cqw 1.8cqw; background: var(--night); color: #DCE4EC; font: 400 1.32cqw/1.6 var(--mono); border-radius: .3cqw; white-space: pre; }
+.code.mid { width: 60cqw; font-size: 1.12cqw; line-height: 1.5; top: 12.4cqw; padding: 1.3cqw 1.6cqw; }
+.code .c { color: #8FA2B6; }
+.code .k { color: #9DBBFF; }
+.code .s { color: #F4DE3A; }
+.code .bad { color: #FF8F8F; }
+.code .good { color: #8FD9A0; }
+.code .dim { color: #8FA2B6; }
+.code .ln { display: inline-block; transition: background .4s; }
+.code .ln.on { background: rgba(244,222,58,.22); box-shadow: -.6cqw 0 0 rgba(244,222,58,.22), .6cqw 0 0 rgba(244,222,58,.22); }
+.code .tag { display: block; font: 500 .95cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #8FA2B6; margin-bottom: .4cqw; }
+
+/* Opening question */
+
+/* Cards */
+.card { background: var(--sheet); border: 1px solid var(--grid-major); padding: 1.4cqw 1.5cqw 1.5cqw; display: grid; gap: .5cqw; align-content: start; }
+.card .ck { font: 500 1cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--cobalt); }
+.card b { font: 400 2cqw/1.1 var(--display); color: var(--ink); }
+.card p { margin: 0; font: 400 1.3cqw/1.45 var(--body); color: var(--ink); }
+.card code, .claims code, .outcome code { font: 500 .92em var(--mono); color: var(--cobalt); }
+.card .ctx { font: 500 1.05cqw/1.4 var(--mono); color: var(--pencil); border-top: 1px dashed var(--line); padding-top: .6cqw; margin-top: .3cqw; }
+.card .ctx em { font-style: normal; color: var(--ink); font-weight: 500; }
+
+/* Three moments: what Claude sees */
+
+/* JSONL transcript */
+.jsonl { position: absolute; left: 5cqw; right: 5cqw; top: 14cqw; display: grid; gap: 1cqw; }
+.jsonl .path { font: 500 1.1cqw var(--mono); color: var(--pencil); }
+.jsonl .row { display: grid; grid-template-columns: 9cqw 1fr; gap: 1.4cqw; align-items: center; }
+.jsonl .who { font: 500 1.05cqw var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--cobalt); text-align: right; }
+.jsonl pre { margin: 0; background: var(--sheet); border: 1px solid var(--grid-major); padding: .9cqw 1.2cqw; font: 400 1.15cqw/1.5 var(--mono); color: var(--pencil); white-space: pre-wrap; }
+.jsonl pre .api { color: var(--ink); border-bottom: .2cqw solid var(--cobalt); }
+.jsonl .legend { display: flex; gap: 3cqw; font: 500 1.05cqw var(--mono); color: var(--pencil); padding-left: 10.4cqw; }
+.jsonl .legend .api { color: var(--ink); border-bottom: .2cqw solid var(--cobalt); }
+
+/* Compaction ladder */
+
+/* Summary page */
+
+/* Safety pipeline */
+.pipe2 { position: absolute; left: 5cqw; right: 5cqw; top: 15cqw; display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto .8fr; gap: .8cqw; align-items: stretch; }
+.pipe2 .st { background: var(--sheet); border: 1px solid var(--grid-major); padding: 1cqw 1.2cqw; display: grid; gap: .4cqw; align-content: start; }
+.pipe2 .ck { font: 500 .9cqw var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--cobalt); }
+.pipe2 b { font: 400 1.9cqw/1.1 var(--display); }
+.pipe2 p { margin: 0; font: 400 1.3cqw/1.45 var(--body); }
+.pipe2 code { font: 500 .92em var(--mono); color: var(--cobalt); }
+.pipe2 .when { font: 500 .95cqw/1.3 var(--mono); background: color-mix(in srgb, var(--cobalt) 9%, transparent); padding: .25cqw .5cqw; justify-self: start; }
+.pipe2 .st.run { background: var(--ink); border-color: var(--ink); }
+.pipe2 .st.run b, .pipe2 .st.run p { color: var(--paper); }
+.pipe2 .st.run code { color: #AFC6F2; }
+.pipe2 .ar { align-self: center; font: 400 1.8cqw var(--display); color: var(--pencil); }
+.clf { position: absolute; left: 5cqw; right: 5cqw; top: 33.6cqw; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.2cqw; }
+.clf.big { top: 13cqw; gap: 1.6cqw; }
+.clf.big .col { padding: 1.4cqw 1.6cqw; gap: .7cqw; }
+.clf.big h4 { font-size: 1.5cqw; }
+.clf.big p { font-size: 1.32cqw; }
+.clf.big .num { font-size: 2.4cqw; }
+.clf .hd2 { grid-column: 1 / -1; margin-bottom: -.4cqw; font: 500 .95cqw var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--cobalt); }
+.clf .col { background: var(--sheet); border: 1px solid var(--grid-major); border-top: .3cqw solid var(--cobalt); padding: .8cqw 1.2cqw; display: grid; gap: .35cqw; align-content: start; }
+.clf h4 { margin: 0; font: 600 1.15cqw var(--body); }
+.clf p, .clf li { margin: 0; font: 400 1.05cqw/1.42 var(--body); }
+.clf ul { margin: 0; padding-left: 1.1cqw; display: grid; gap: .25cqw; }
+.clf .yes { color: #1E7A46; font-weight: 600; } .clf .no { color: #B4232F; font-weight: 600; }
+.clf code { font: 500 .92em var(--mono); color: var(--cobalt); }
+.clf .num { font: 400 1.7cqw/1 var(--display); color: var(--ink); margin-right: .4cqw; }
+
+/* Sources */
+.srcs { position: absolute; left: 5cqw; right: 5cqw; top: 12.5cqw; display: grid; grid-template-columns: 2fr 1fr; gap: 1.6cqw 3cqw; }
+.srcs > div:first-child ul { display: block; columns: 2; column-gap: 3cqw; }
+.srcs > div:first-child li { break-inside: avoid; margin-bottom: .7cqw; }
+.srcs h3 { margin: 0 0 .6cqw; font: 500 1cqw var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--cobalt); }
+.srcs ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .7cqw; }
+.srcs li { font: 400 1.2cqw/1.3 var(--body); }
+.srcs a { color: var(--ink); text-decoration: none; }
+.credit a { color: var(--cobalt); }
+.srcs a:hover { text-decoration: underline; }
+.srcs li span { display: block; font: 400 1cqw var(--mono); color: var(--cobalt); }
+
+/* Closing */
+.closing { position: absolute; left: 5cqw; right: 12cqw; top: 50%; transform: translateY(-50%); display: grid; gap: 2cqw; }
+.closing .h-title { font-size: 4.6cqw; line-height: 1.12; }
+.closing .pass { justify-self: start; font: 500 1.3cqw var(--mono); background: var(--night); color: #DCE4EC; padding: .8cqw 1.3cqw; border-radius: .3cqw; }
+.closing .pass .good { color: #8FD9A0; }
+
+/* Appendix divider */
+.slide[data-appendix] .h-eyebrow::after { content: " · appendix"; color: var(--cobalt); }
+
+/* Presenter controls: fade after a few seconds, return on mouse move */
+.ui { transition: opacity .6s; }
+.ui.gone { opacity: 0; pointer-events: none; }
+#hint {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  font: 400 12px var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--grid-major);
+  border-radius: 3px; padding: 6px 10px; white-space: nowrap; max-width: calc(100vw - 140px); overflow: hidden; text-overflow: ellipsis;
+}
+#nav { position: fixed; right: 16px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 6px; }
+#nav button { font: 500 16px var(--mono); width: 38px; height: 34px; color: var(--ink); background: var(--paper); border: 1px solid var(--grid-major); border-radius: 3px; cursor: pointer; }
+#nav button:hover { background: var(--sheet); }
+#counter { position: fixed; right: 16px; top: calc(12px + env(safe-area-inset-top, 0px)); font: 400 12px var(--mono); color: var(--pencil); }
+
+/* Touch screens have no mouse move to bring the controls back, so keep them visible */
+@media (hover: none) { .ui.gone { opacity: 1; pointer-events: auto; } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-step], .ui { transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div id="deck">
+
+  <!-- Slide 1: cover -->
+  <section class="slide" data-slide="cover">
+    <div class="cover">
+      <div class="h-eyebrow">Episode 53 · <span lang="fa" dir="rtl" style="letter-spacing:0; text-transform:none; font-family:var(--body); font-size:1.15em">فارسی</span></div>
+      <h1 class="h-title">How Claude Code <i>works</i></h1>
+      <p class="lede">One task, followed all the way through: how it acts, what it sees, and how you stay in control.</p>
+    </div>
+  </section>
+
+  <!-- Slide 2: big picture -->
+  <section class="slide" data-slide="big">
+    <div class="hd">
+      <div class="h-eyebrow">1 · How it acts</div>
+      <h2 class="h-title">A model, wrapped in a <i>harness</i></h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#18273A"/></marker>
+        <marker id="ahc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1F4FBF"/></marker>
+      </defs>
+      <g data-step="1">
+        <rect class="harness" x="350" y="235" width="880" height="580" rx="22"/>
+        <text class="lbl" x="380" y="275">The harness · Claude Code</text>
+        <text class="bt" x="400" y="380">context it sees</text>
+        <text class="bt dim sm" x="400" y="412">prompt, files, CLAUDE.md</text>
+        <text class="bt" x="985" y="380">tools it can use</text>
+        <text class="bt dim sm" x="985" y="412">read, edit, run, search</text>
+        <text class="bt" x="400" y="745">rules</text>
+        <text class="bt dim sm" x="400" y="777">permissions, sandbox</text>
+        <text class="bt" x="985" y="745">memory</text>
+        <text class="bt dim sm" x="985" y="777">compaction, sessions</text>
+      </g>
+      <g>
+        <rect class="modelblock" x="620" y="450" width="340" height="190" rx="10"/>
+        <text class="modelname" x="790" y="545" text-anchor="middle">Claude</text>
+        <text class="modelsub" x="790" y="590" text-anchor="middle">THE MODEL · REASONS</text>
+      </g>
+      <g data-step="2">
+        <path class="arr" d="M1230 525 H1318" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <rect class="box" x="1325" y="330" width="210" height="58"/><text class="mono" x="1430" y="366" text-anchor="middle">Read · Edit</text>
+        <rect class="box" x="1325" y="400" width="210" height="58"/><text class="mono" x="1430" y="436" text-anchor="middle">Grep · Glob</text>
+        <rect class="box" x="1325" y="470" width="210" height="58"/><text class="mono" x="1430" y="506" text-anchor="middle">Bash</text>
+        <rect class="box" x="1325" y="540" width="210" height="58"/><text class="mono" x="1430" y="576" text-anchor="middle">Web</text>
+        <rect class="box" x="1325" y="610" width="210" height="58"/><text class="mono" x="1430" y="646" text-anchor="middle">MCP servers</text>
+        <text class="lbl" x="1430" y="310" text-anchor="middle">Your machine</text>
+        <circle cx="175" cy="525" r="62" class="box ink"/>
+        <text class="disp it" x="175" y="537" text-anchor="middle">you</text>
+        <path class="arr c" d="M245 525 H342" marker-end="url(#ahc)" marker-start="url(#ahc)"/>
+        <text class="note" x="175" y="640" text-anchor="middle">prompt · steer</text>
+        <text class="note" x="175" text-anchor="middle" y="675">approve</text>
+      </g>
+    </svg>
+    <div class="credit">Source: Claude Code docs, “How Claude Code works”: the harness provides the tools, manages context and runs the loop.</div>
+  </section>
+
+  <!-- Slide 3: our toy problem -->
+  <section class="slide quiet" data-slide="toy">
+    <div class="hd">
+      <div class="h-eyebrow">The example we'll follow</div>
+      <h2 class="h-title">A tiny shopping cart with <i>one</i> bug</h2>
+    </div>
+<pre class="code" style="width:47cqw; top:12.5cqw; font-size:1.18cqw"><span class="c">// src/cart.ts</span>
+<span class="k">export function</span> subtotal(items) {
+  <span class="k">return</span> items.reduce((sum, i) =&gt; sum + i.price * i.qty, 0);
+}
+
+<span class="k">export function</span> applyDiscount(price, pct) {
+<span class="ln on" style="background:rgba(244,222,58,.22)">  <span class="k">return</span> <span class="bad">price - pct</span>;          <span class="c">// 10% off 50 → 40?</span></span>
+}
+
+<span class="k">export function</span> total(items, discountPct = 0) {
+  <span class="k">return</span> applyDiscount(subtotal(items), discountPct);
+}</pre>
+    <span class="hand" style="position:absolute; left:8cqw; top:40.5cqw">↑ subtracts 10, instead of taking 10% off</span>
+<pre class="code" style="left:55cqw; width:40cqw; top:12.5cqw; font-size:1.05cqw" data-step="1"><span class="dim">$</span> npm test
+<span class="good">✔</span> subtotal adds price times quantity
+<span class="good">✔</span> empty cart costs nothing
+<span class="good">✔</span> no discount leaves the price alone
+<span class="bad">✖</span> applies a 10% discount
+    <span class="dim">40 !== 45</span>
+<span class="bad">✖</span> total includes the discount
+    <span class="dim">30 !== 40</span>
+
+<span class="good">3 passed</span>, <span class="bad">2 failed</span></pre>
+    <div class="outcome" style="left:55cqw; right:5cqw; top:36cqw; bottom:auto" data-step="2"><span class="k">The task</span>We type one line: <b>“Fix the failing tests.”</b> The fix is one line too. What's interesting is how Claude Code gets there.</div>
+    <div class="credit">Runnable: <a href="demo_cart/" target="_blank" rel="noopener">demo_cart/</a> · Node, 5 tests, TypeScript run directly by <code>node --test</code>. Types omitted above for space.</div>
+  </section>
+
+  <!-- Slide 4: one task, call by call -->
+  <section class="slide" data-slide="toolcall">
+    <div class="hd">
+      <div class="h-eyebrow">1 · How it acts · one task, call by call</div>
+      <h2 class="h-title">The model <i>asks</i>; the harness decides</h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900"><defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#18273A"/></marker></defs><text class="lbl" x="150" y="205">the model asks · tool_use</text><text class="lbl" x="700" y="205">the harness decides</text><text class="lbl" x="1010" y="205">result → back to the model</text><g><text class="lbl" x="80" y="265.0" style="fill:#1F4FBF">you</text><rect class="box" x="150" y="228" width="500" height="62" style="fill:#FBFCFD"/><text class="bt" x="170" y="266.0" style="font-size:22px">“Fix the failing tests.”</text><path class="arr" d="M650 259.0 H1003" marker-end="url(#ah3)" style="stroke-dasharray:6 6"/><rect x="1010" y="228" width="510" height="62" class="box" style="fill:#FBFCFD"/><text class="bt sm" x="1030" y="266.0" style="fill:#556273">sent with the system prompt + tool list</text></g><g><text class="disp" x="100" y="346.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">1</text><rect class="box ink" x="150" y="303" width="500" height="62"/><text class="mono" x="170" y="341.0" style="font-size:20px"><tspan font-weight="600">Bash</tspan><tspan dx="14">npm test</tspan></text><text class="mono" x="635" y="340.0" text-anchor="end" style="font-size:14px;fill:#556273">tool_use</text><path class="arr" d="M650 334.0 H688" marker-end="url(#ah3)"/><rect class="box" x="695" y="311" width="270" height="46" style="stroke:#1E7A46"/><text class="bt sm" x="712" y="341.0" style="fill:#1E7A46;font-weight:600">allow · rule Bash(npm test)</text><path class="arr" d="M965 334.0 H1003" marker-end="url(#ah3)"/><rect x="1010" y="303" width="510" height="62" class="hlrect"/><rect x="1010" y="303" width="510" height="62" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1030" y="341.0" style="font-size:18px">2 failed · expected 45, received 40</text></g><g data-step="1"><text class="disp" x="100" y="421.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">2</text><rect class="box ink" x="150" y="378" width="500" height="62"/><text class="mono" x="170" y="416.0" style="font-size:20px"><tspan font-weight="600">Read</tspan><tspan dx="14">src/cart.test.ts</tspan></text><text class="mono" x="635" y="415.0" text-anchor="end" style="font-size:14px;fill:#556273">tool_use</text><path class="arr" d="M650 409.0 H688" marker-end="url(#ah3)"/><rect class="box" x="695" y="386" width="270" height="46" style="stroke:#556273"/><text class="bt sm" x="712" y="416.0" style="fill:#556273;font-weight:600">read-only · no prompt</text><path class="arr" d="M965 409.0 H1003" marker-end="url(#ah3)"/><rect x="1010" y="378" width="510" height="62" class="box" style="fill:#FBFCFD"/><text class="mono" x="1030" y="416.0" style="font-size:18px">assert.equal(applyDiscount(50, 10), 45)</text></g><g data-step="2"><text class="disp" x="100" y="496.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">3</text><rect class="box ink" x="150" y="453" width="500" height="62"/><text class="mono" x="170" y="491.0" style="font-size:20px"><tspan font-weight="600">Read</tspan><tspan dx="14">src/cart.ts</tspan></text><text class="mono" x="635" y="490.0" text-anchor="end" style="font-size:14px;fill:#556273">tool_use</text><path class="arr" d="M650 484.0 H688" marker-end="url(#ah3)"/><rect class="box" x="695" y="461" width="270" height="46" style="stroke:#556273"/><text class="bt sm" x="712" y="491.0" style="fill:#556273;font-weight:600">read-only · no prompt</text><path class="arr" d="M965 484.0 H1003" marker-end="url(#ah3)"/><rect x="1010" y="453" width="510" height="62" class="box" style="fill:#FBFCFD"/><text class="mono" x="1030" y="491.0" style="font-size:18px">return price - pct;</text></g><g data-step="3"><text class="disp" x="100" y="571.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">4</text><rect class="box ink" x="150" y="528" width="500" height="62"/><text class="mono" x="170" y="566.0" style="font-size:20px"><tspan font-weight="600">Edit</tspan><tspan dx="14">src/cart.ts</tspan></text><text class="mono" x="635" y="565.0" text-anchor="end" style="font-size:14px;fill:#556273">tool_use</text><path class="arr" d="M650 559.0 H688" marker-end="url(#ah3)"/><rect class="box" x="695" y="536" width="270" height="46" style="stroke:#1F4FBF"/><text class="bt sm" x="712" y="566.0" style="fill:#1F4FBF;font-weight:600">ask → you approve</text><path class="arr" d="M965 559.0 H1003" marker-end="url(#ah3)"/><rect x="1010" y="528" width="510" height="62" class="box" style="fill:#FBFCFD"/><text class="mono" x="1030" y="566.0" style="font-size:18px">price * (1 - pct / 100)</text></g><g data-step="4"><text class="disp" x="100" y="646.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">5</text><rect class="box ink" x="150" y="603" width="500" height="62"/><text class="mono" x="170" y="641.0" style="font-size:20px"><tspan font-weight="600">Bash</tspan><tspan dx="14">npm test</tspan></text><text class="mono" x="635" y="640.0" text-anchor="end" style="font-size:14px;fill:#556273">tool_use</text><path class="arr" d="M650 634.0 H688" marker-end="url(#ah3)"/><rect class="box" x="695" y="611" width="270" height="46" style="stroke:#1E7A46"/><text class="bt sm" x="712" y="641.0" style="fill:#1E7A46;font-weight:600">allow · rule Bash(npm test)</text><path class="arr" d="M965 634.0 H1003" marker-end="url(#ah3)"/><rect x="1010" y="603" width="510" height="62" class="hlrect"/><rect x="1010" y="603" width="510" height="62" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1030" y="641.0" style="font-size:18px">5 passed</text></g><g data-step="5"><text class="disp" x="100" y="721.0" text-anchor="middle" style="font-size:34px;fill:#1F4FBF">6</text><rect class="box ink" x="150" y="678" width="500" height="62"/><text class="bt" x="170" y="716.0" style="font-size:22px">“Fixed applyDiscount; tests pass.”</text><text class="mono" x="635" y="715.0" text-anchor="end" style="font-size:14px;fill:#B4232F">end_turn</text><path class="arr" d="M650 709.0 H1003" marker-end="url(#ah3)" style="stroke-dasharray:6 6"/><rect x="1010" y="678" width="510" height="62" class="box" style="fill:#FBFCFD"/><text class="bt" x="1030" y="717.0" style="font-weight:600">loop ends · your turn</text></g><text class="bt dim sm" x="80" y="787" data-step="5">A deny never runs: the model gets “The user denied this.” as the result, and tries another way.</text></svg>
+    <div class="credit">Source: Anthropic Messages API (tool_use, stop_reason); Claude Code docs, “Configure permissions”. Cart example made up.</div>
+  </section>
+
+  <!-- Slide 5: the loop as code -->
+  <section class="slide" data-slide="loop">
+    <div class="hd">
+      <div class="h-eyebrow">1 · How it acts · the loop</div>
+      <h2 class="h-title">What you just saw is a <i>while</i> loop</h2>
+    </div>
+<pre class="code"><span class="ln" data-on="1">messages = [user_prompt]</span>
+<span class="ln" data-on="2"><span class="k">while</span> True:</span>
+<span class="ln" data-on="2">    reply = model(system, tools, messages)</span>
+<span class="ln" data-on="2">    messages.append(reply)</span>
+<span class="ln" data-on="3">    <span class="k">if not</span> reply.tool_calls:</span>
+<span class="ln" data-on="3">        <span class="k">break</span>          <span class="c"># done: answer the user</span></span>
+<span class="ln" data-on="4">    <span class="k">for</span> call <span class="k">in</span> reply.tool_calls:</span>
+<span class="ln" data-on="4">        check_permission(call)</span>
+<span class="ln" data-on="4">        result = run(call)</span>
+<span class="ln" data-on="4">        messages.append(result)</span></pre>
+    <div class="claims" style="left:61cqw">
+      <p data-step="1"><b>Everything is messages</b>The prompt, the model's replies and every tool result go into one growing list.</p>
+      <p data-step="2"><b>The model decides</b>Each round it either answers, or asks for tools.</p>
+      <p data-step="3"><b>No tool calls = done</b>That's the moment it says “all 5 tests pass”.</p>
+      <p data-step="4"><b>The harness acts</b>Permission check, run, feed the result back.</p>
+    </div>
+    <div class="credit">Pseudocode. “A simple while-loop that calls the model, runs tools, and repeats”: Liu et al., Dive into Claude Code (arXiv 2604.14228).</div>
+  </section>
+
+  <!-- Slide 6: the transcript on disk -->
+  <section class="slide quiet" data-slide="jsonl">
+    <div class="hd">
+      <div class="h-eyebrow">1 · How it acts · the messages, on disk</div>
+      <h2 class="h-title">Every step is saved to a <i>file</i></h2>
+    </div>
+    <div class="jsonl">
+      <div class="path">~/.claude/projects/&lt;your-project&gt;/&lt;session-id&gt;.jsonl  ·  one JSON object per line (simplified)</div>
+      <div class="legend"><span><span class="api">underlined</span> = the API message the model sees</span><span>grey = transcript fields, saved on disk only</span></div>
+      <div class="row"><span class="who">You</span><pre>{"type": "user", "uuid": "…", "timestamp": "…", <span class="api">"message": {"role": "user", "content": "fix the failing tests"}</span>}</pre></div>
+      <div class="row"><span class="who">Model</span><pre>{"type": "assistant", "uuid": "…", <span class="api">"message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "npm test"}}]}</span>}</pre></div>
+      <div class="row"><span class="who">Harness</span><pre>{"type": "user", "uuid": "…", <span class="api">"message": {"role": "user", "content": [{"type": "tool_result", "content": "2 failed, 3 passed …"}]}</span>}</pre></div>
+    </div>
+    <div class="outcome wide"><span class="k">Notice</span>Tool results go back with role <b>user</b>: to the model, the harness is just another voice in the conversation. <code>--resume</code> reloads these files.</div>
+    <div class="credit">Source: Claude Code docs, “Sessions” (plaintext JSONL under ~/.claude/projects/); Messages API for the message format. Fields shortened.</div>
+  </section>
+
+  <!-- Slide 7: context window -->
+  <section class="slide" data-slide="context">
+    <div class="hd">
+      <div class="h-eyebrow">2 · What it sees</div>
+      <h2 class="h-title">The model only knows what's in its <i>context</i></h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900">
+      <defs><pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#BFCBD6" stroke-width="3"/></pattern></defs>
+      <text class="lbl" x="80" y="290">One context window · each model call</text>
+      <rect x="80" y="310" width="1440" height="110" fill="url(#hatch)" stroke="#18273A" stroke-width="2"/>
+      <rect x="80" y="310" width="150" height="110" fill="#18273A"/><text class="mono" x="155" y="372" text-anchor="middle" style="fill:#E8EDF1">system</text>
+      <rect x="230" y="310" width="90" height="110" fill="#1F4FBF"/>
+      <rect x="320" y="310" width="40" height="110" fill="#1F4FBF"/><rect x="360" y="310" width="30" height="110" fill="#AFC0D2"/>
+      <path class="arr" d="M375 425 V472 H440"/><text class="bt" x="450" y="480">skill descriptions · MCP tool names</text>
+      <path class="arr" d="M295 425 V527 H440"/><text class="bt" x="450" y="535">CLAUDE.md + auto memory</text>
+      <path class="arr" d="M155 425 V582 H440"/><text class="bt" x="450" y="590">system prompt + tool definitions</text>
+      <g data-step="1">
+        <!-- conversation turns and tool results interleave, in the order they happened -->
+        <rect x="390" y="310" width="750" height="110" fill="#FBFCFD" stroke="#18273A" stroke-width="2"/>
+        <rect x="430" y="310" width="270" height="110" class="hlrect"/>
+        <rect x="730" y="310" width="100" height="110" class="hlrect"/>
+        <rect x="855" y="310" width="30" height="110" class="hlrect"/>
+        <rect x="910" y="310" width="200" height="110" class="hlrect"/>
+        <g fill="none" stroke="#18273A" stroke-width="1.5"><path d="M430 310V420M700 310V420M730 310V420M830 310V420M855 310V420M885 310V420M910 310V420M1110 310V420"/></g>
+        <text class="mono" x="565" y="358" text-anchor="middle">npm test · FAIL</text>
+        <text class="mono" x="565" y="388" text-anchor="middle" style="font-size:16px">“expected 45, received 40”</text>
+        <text class="mono" x="780" y="372" text-anchor="middle" style="font-size:16px">cart.ts</text>
+        <text class="mono" x="1010" y="358" text-anchor="middle" style="font-size:16px">npm test</text>
+        <text class="mono" x="1010" y="388" text-anchor="middle" style="font-size:16px">5 passed</text>
+        <rect x="900" y="268" width="26" height="26" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><text class="bt" x="936" y="289">conversation</text>
+        <rect x="1110" y="268" width="26" height="26" class="hlrect"/><text class="bt" x="1146" y="289">tool results, interleaved in order</text>
+        <text class="note" x="905" y="475">tool results: usually the biggest part</text>
+        <text class="mono" x="1330" y="372" text-anchor="middle" style="fill:#556273">free</text>
+        <path class="mk-pen" d="M1500 300 V440" style="fill:none; stroke:#1F4FBF; stroke-width:2.6"/><text class="note" x="1290" y="530">full → compaction</text>
+        <path d="M80 640 V655 H1140 V640" fill="none" stroke="#1F4FBF" stroke-width="2.6"/>
+        <text class="bt" x="80" y="690"><tspan font-weight="600">Prompt cache:</tspan> each call starts with the same prefix, so it's reused instead of paid in full.</text>
+      </g>
+    </svg>
+    <div class="outcome wide" data-step="1"><span class="k">Try it</span>Run <code>/context</code> to see what's using your window. Skills and MCP tools load <b>on demand</b>: only their names and descriptions sit here until used.</div>
+    <div class="credit">Source: Claude Code docs, “How Claude Code works” and “Explore the context window”; API docs, “Prompt caching”. Proportions illustrative.</div>
+  </section>
+
+  <!-- Slide 8: compaction mechanisms on the same window -->
+  <section class="slide quiet" data-slide="cmech">
+    <div class="hd">
+      <div class="h-eyebrow">2 · What it sees · when it fills up</div>
+      <h2 class="h-title">Four ways to make <i>room</i></h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900"><defs><pattern id="hatch2" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#BFCBD6" stroke-width="3"/></pattern><pattern id="hatchc" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#B4232F" stroke-width="2"/></pattern></defs><g><text class="bt" x="80" y="190"><tspan font-weight="600">Before</tspan><tspan dx="16" style="font-size:20px;fill:#556273">the window from the last slide, almost full</tspan></text><rect x="80" y="202" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="234.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="202" width="90" height="52" fill="#1F4FBF"/><rect x="320" y="202" width="40" height="52" fill="#1F4FBF"/><rect x="360" y="202" width="30" height="52" fill="#AFC0D2"/><rect x="390" y="202" width="40" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="430" y="202" width="290" height="52" class="hlrect"/><rect x="430" y="202" width="290" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="575.0" y="234.0" text-anchor="middle" style="font-size:16px">npm test · FAIL (long log)</text><rect x="720" y="202" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="750" y="202" width="150" height="52" class="hlrect"/><rect x="750" y="202" width="150" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="825.0" y="234.0" text-anchor="middle" style="font-size:16px">cart.test.ts</text><rect x="900" y="202" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="925" y="202" width="40" height="52" class="hlrect"/><rect x="925" y="202" width="40" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><rect x="965" y="202" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="990" y="202" width="150" height="52" class="hlrect"/><rect x="990" y="202" width="150" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1065.0" y="234.0" text-anchor="middle" style="font-size:16px">cart.ts</text><rect x="1140" y="202" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="1170" y="202" width="190" height="52" class="hlrect"/><rect x="1170" y="202" width="190" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1265.0" y="234.0" text-anchor="middle" style="font-size:16px">npm test · pass</text><rect x="1360" y="202" width="50" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="1410" y="202" width="110" height="52" fill="url(#hatch2)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1465.0" y="234.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="202" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/></g><g data-step="1"><text class="bt" x="80" y="314"><tspan font-weight="600">Result budget</tspan><tspan dx="16" style="font-size:20px;fill:#556273">an oversized result goes to disk; a 2 KB preview stays</tspan></text><text class="lbl" x="1520" y="314" text-anchor="end" style="fill:#B4232F">leaked build</text><rect x="80" y="326" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="358.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="326" width="90" height="52" fill="#1F4FBF"/><rect x="320" y="326" width="40" height="52" fill="#1F4FBF"/><rect x="360" y="326" width="30" height="52" fill="#AFC0D2"/><rect x="390" y="326" width="40" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="430" y="326" width="30" height="52" class="hlrect"/><rect x="430" y="326" width="30" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><rect x="460" y="326" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="490" y="326" width="150" height="52" class="hlrect"/><rect x="490" y="326" width="150" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="565.0" y="358.0" text-anchor="middle" style="font-size:16px">cart.test.ts</text><rect x="640" y="326" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="665" y="326" width="40" height="52" class="hlrect"/><rect x="665" y="326" width="40" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><rect x="705" y="326" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="730" y="326" width="150" height="52" class="hlrect"/><rect x="730" y="326" width="150" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="805.0" y="358.0" text-anchor="middle" style="font-size:16px">cart.ts</text><rect x="880" y="326" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="910" y="326" width="190" height="52" class="hlrect"/><rect x="910" y="326" width="190" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1005.0" y="358.0" text-anchor="middle" style="font-size:16px">npm test · pass</text><rect x="1100" y="326" width="50" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="1150" y="326" width="370" height="52" fill="url(#hatch2)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1335.0" y="358.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="326" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="430" y="400" style="font-size:15px;fill:#556273">↑ preview · full log in tool-results/…txt</text></g><g data-step="2"><text class="bt" x="80" y="438"><tspan font-weight="600">Micro-compact</tspan><tspan dx="16" style="font-size:20px;fill:#556273">old tool results are cleared in place; recent ones stay</tspan></text><text class="lbl" x="1520" y="438" text-anchor="end" style="fill:#B4232F">leaked build</text><rect x="80" y="450" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="482.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="450" width="90" height="52" fill="#1F4FBF"/><rect x="320" y="450" width="40" height="52" fill="#1F4FBF"/><rect x="360" y="450" width="30" height="52" fill="#AFC0D2"/><rect x="390" y="450" width="40" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="430" y="450" width="16" height="52" fill="url(#hatchc)" stroke="#B4232F" stroke-width="1.5"/><rect x="446" y="450" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="476" y="450" width="16" height="52" fill="url(#hatchc)" stroke="#B4232F" stroke-width="1.5"/><rect x="492" y="450" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="517" y="450" width="16" height="52" fill="url(#hatchc)" stroke="#B4232F" stroke-width="1.5"/><rect x="533" y="450" width="25" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="558" y="450" width="150" height="52" class="hlrect"/><rect x="558" y="450" width="150" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="633.0" y="482.0" text-anchor="middle" style="font-size:16px">cart.ts</text><rect x="708" y="450" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="738" y="450" width="190" height="52" class="hlrect"/><rect x="738" y="450" width="190" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="833.0" y="482.0" text-anchor="middle" style="font-size:16px">npm test · pass</text><rect x="928" y="450" width="50" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="978" y="450" width="542" height="52" fill="url(#hatch2)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1249.0" y="482.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="450" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="430" y="524" style="font-size:15px;fill:#556273">↑ [Old tool result content cleared]</text></g><g data-step="3"><text class="bt" x="80" y="562"><tspan font-weight="600">Summarize up to here</tspan><tspan dx="16" style="font-size:20px;fill:#556273">/rewind: older turns become one summary; recent turns stay verbatim</tspan></text><text class="lbl" x="1520" y="562" text-anchor="end" style="fill:#1F4FBF">official</text><rect x="80" y="574" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="606.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="574" width="90" height="52" fill="#1F4FBF"/><rect x="320" y="574" width="40" height="52" fill="#1F4FBF"/><rect x="360" y="574" width="30" height="52" fill="#AFC0D2"/><rect x="390" y="574" width="150" height="52" fill="#DCE5F6" stroke="#1F4FBF" stroke-width="2.5"/><text class="mono" x="465.0" y="606.0" text-anchor="middle" style="font-size:16px">summary</text><rect x="540" y="574" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="570" y="574" width="190" height="52" class="hlrect"/><rect x="570" y="574" width="190" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="665.0" y="606.0" text-anchor="middle" style="font-size:16px">npm test · pass</text><rect x="760" y="574" width="50" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="810" y="574" width="710" height="52" fill="url(#hatch2)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1165.0" y="606.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="574" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="398" y="648" style="font-size:15px;fill:#556273">↑ everything before the chosen message</text></g><g data-step="4"><text class="bt" x="80" y="686"><tspan font-weight="600">Full compact</tspan><tspan dx="16" style="font-size:20px;fill:#556273">/compact or automatic: all history → summary, then context re-read from disk</tspan></text><text class="lbl" x="1520" y="686" text-anchor="end" style="fill:#1F4FBF">official</text><rect x="80" y="698" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="730.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="698" width="90" height="52" fill="#1F4FBF"/><rect x="320" y="698" width="40" height="52" fill="#1F4FBF"/><rect x="360" y="698" width="30" height="52" fill="#AFC0D2"/><rect x="390" y="698" width="150" height="52" fill="#DCE5F6" stroke="#1F4FBF" stroke-width="2.5"/><text class="mono" x="465.0" y="730.0" text-anchor="middle" style="font-size:16px">summary</text><rect x="540" y="698" width="230" height="52" fill="#BCD0EE" stroke="#1F4FBF" stroke-width="1.5"/><text class="mono" x="655.0" y="730.0" text-anchor="middle" style="font-size:16px">cart.ts · skills</text><rect x="770" y="698" width="750" height="52" fill="url(#hatch2)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1145.0" y="730.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="698" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="548" y="772" style="font-size:15px;fill:#556273">↑ re-injected: ≤5 recent files, skills ≤25K</text></g></svg>
+    <div class="credit">Source: docs, “Explore the context window”, “Checkpointing”. Result budget, micro-compact: leaked source (Mar 2026). Illustrative.</div>
+  </section>
+
+  <!-- Slide 9: skills load lazily -->
+  <section class="slide quiet" data-slide="skills-lazy">
+    <div class="hd">
+      <div class="h-eyebrow">2 · What it sees · skills</div>
+      <h2 class="h-title">Skills load <i>lazily</i>, in three levels</h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900"><defs><pattern id="hatch3" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#BFCBD6" stroke-width="3"/></pattern></defs><g><text class="bt" x="80" y="190"><tspan font-weight="600">Session start</tspan><tspan dx="16" style="font-size:20px;fill:#556273">only each skill's name and description load</tspan></text><rect x="80" y="202" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="234.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="202" width="90" height="52" fill="#1F4FBF"/><text class="mono" x="275" y="234.0" text-anchor="middle" style="fill:#E8EDF1;font-size:14px">CLAUDE.md</text><rect x="320" y="202" width="45" height="52" fill="#AFC0D2"/><rect x="365" y="202" width="1155" height="52" fill="url(#hatch3)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="942.5" y="234.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="202" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="324" y="276" style="font-size:15px;fill:#556273">↑ 3 skills · ~100 tokens each, e.g. video-slides: “Build or extend a slide deck for…”</text></g><g data-step="1"><text class="bt" x="80" y="314"><tspan font-weight="600">You ask</tspan><tspan dx="16" style="font-size:20px;fill:#556273">“make slides for episode 54”</tspan></text><rect x="80" y="326" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="358.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="326" width="90" height="52" fill="#1F4FBF"/><text class="mono" x="275" y="358.0" text-anchor="middle" style="fill:#E8EDF1;font-size:14px">CLAUDE.md</text><rect x="320" y="326" width="45" height="52" fill="#AFC0D2"/><rect x="365" y="326" width="70" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="400.0" y="358.0" text-anchor="middle" style="font-size:16px">ask</text><rect x="435" y="326" width="1085" height="52" fill="url(#hatch3)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="977.5" y="358.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="326" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="373" y="400" style="font-size:15px;fill:#556273">↑ the model matches the request to video-slides’ description</text></g><g data-step="2"><text class="bt" x="80" y="438"><tspan font-weight="600">Skill loads</tspan><tspan dx="16" style="font-size:20px;fill:#556273">the Skill tool reads the body of SKILL.md into context</tspan></text><rect x="80" y="450" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="482.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="450" width="90" height="52" fill="#1F4FBF"/><text class="mono" x="275" y="482.0" text-anchor="middle" style="fill:#E8EDF1;font-size:14px">CLAUDE.md</text><rect x="320" y="450" width="45" height="52" fill="#AFC0D2"/><rect x="365" y="450" width="70" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="400.0" y="482.0" text-anchor="middle" style="font-size:16px">ask</text><rect x="435" y="450" width="170" height="52" fill="#BCD0EE" stroke="#1F4FBF" stroke-width="2"/><text class="mono" x="520.0" y="482.0" text-anchor="middle" style="font-size:16px">SKILL.md · 1.3K</text><rect x="605" y="450" width="915" height="52" fill="url(#hatch3)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1062.5" y="482.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="450" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="443" y="524" style="font-size:15px;fill:#556273">↑ instructions, file list, checks: still no examples</text></g><g data-step="3"><text class="bt" x="80" y="562"><tspan font-weight="600">Linked file, if needed</tspan><tspan dx="16" style="font-size:20px;fill:#556273">it reads only the example it needs</tspan></text><rect x="80" y="574" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="606.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="574" width="90" height="52" fill="#1F4FBF"/><text class="mono" x="275" y="606.0" text-anchor="middle" style="fill:#E8EDF1;font-size:14px">CLAUDE.md</text><rect x="320" y="574" width="45" height="52" fill="#AFC0D2"/><rect x="365" y="574" width="70" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="400.0" y="606.0" text-anchor="middle" style="font-size:16px">ask</text><rect x="435" y="574" width="170" height="52" fill="#BCD0EE" stroke="#1F4FBF" stroke-width="2"/><text class="mono" x="520.0" y="606.0" text-anchor="middle" style="font-size:16px">SKILL.md · 1.3K</text><rect x="605" y="574" width="30" height="52" fill="#FBFCFD" stroke="#18273A" stroke-width="1.5"/><rect x="635" y="574" width="420" height="52" class="hlrect"/><rect x="635" y="574" width="420" height="52" fill="none" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="845.0" y="606.0" text-anchor="middle" style="font-size:16px">examples/jev_video.html · 8.6K</text><rect x="1055" y="574" width="465" height="52" fill="url(#hatch3)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1287.5" y="606.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="574" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="643" y="648" style="font-size:15px;fill:#556273">↑ read_science_paper.html (10K) never loads</text></g><g data-step="4"><text class="bt" x="80" y="686"><tspan font-weight="600">After compaction</tspan><tspan dx="16" style="font-size:20px;fill:#556273">the body comes back, the example doesn't</tspan></text><rect x="80" y="698" width="150" height="52" fill="#18273A"/><text class="mono" x="155" y="730.0" text-anchor="middle" style="fill:#E8EDF1;font-size:16px">system</text><rect x="230" y="698" width="90" height="52" fill="#1F4FBF"/><text class="mono" x="275" y="730.0" text-anchor="middle" style="fill:#E8EDF1;font-size:14px">CLAUDE.md</text><rect x="320" y="698" width="45" height="52" fill="#AFC0D2"/><rect x="365" y="698" width="150" height="52" fill="#DCE5F6" stroke="#1F4FBF" stroke-width="2.5"/><text class="mono" x="440.0" y="730.0" text-anchor="middle" style="font-size:16px">summary</text><rect x="515" y="698" width="170" height="52" fill="#BCD0EE" stroke="#1F4FBF" stroke-width="2"/><text class="mono" x="600.0" y="730.0" text-anchor="middle" style="font-size:16px">SKILL.md · 1.3K</text><rect x="685" y="698" width="835" height="52" fill="url(#hatch3)" stroke="#18273A" stroke-width="1.5"/><text class="mono" x="1102.5" y="730.0" text-anchor="middle" style="fill:#556273;font-size:16px">free</text><rect x="80" y="698" width="1440" height="52" fill="none" stroke="#18273A" stroke-width="2"/><text class="mono" x="523" y="772" style="font-size:15px;fill:#556273">↑ re-injected: ≤5K per skill, ≤25K for all skills</text></g><text class="lbl" x="1520" y="190" text-anchor="end" style="fill:#1F4FBF">level 1 · metadata</text><text class="lbl" x="1520" y="438" text-anchor="end" style="fill:#1F4FBF" data-step="2">level 2 · SKILL.md body</text><text class="lbl" x="1520" y="562" text-anchor="end" style="fill:#1F4FBF" data-step="3">level 3 · linked files</text></svg>
+    <div class="credit">Source: Anthropic engineering, “Equipping agents… with Agent Skills”; docs, “Explore the context window”. Sizes: my video-slides skill.</div>
+  </section>
+
+  <!-- Slide 10: subagents -->
+  <section class="slide" data-slide="subagents">
+    <div class="hd">
+      <div class="h-eyebrow">2 · What it sees · subagents</div>
+      <h2 class="h-title">Do the messy work in a <i>separate</i> context</h2>
+    </div>
+    <svg class="full" viewBox="0 0 1600 900">
+      <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1F4FBF"/></marker>
+            <pattern id="hatch4" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="10" stroke="#BFCBD6" stroke-width="3"/></pattern></defs>
+      <text class="lbl" x="80" y="275">Main conversation</text>
+      <rect x="80" y="295" width="1440" height="80" fill="url(#hatch4)" stroke="#18273A" stroke-width="2"/>
+      <rect x="80" y="295" width="420" height="80" fill="#FBFCFD" stroke="#18273A" stroke-width="2"/>
+      <text class="mono" x="290" y="342" text-anchor="middle">your task so far</text>
+      <g data-step="1">
+        <path class="arr c" d="M500 380 C 500 470, 560 500, 600 520" marker-end="url(#ah4)"/>
+        <text class="note" x="485" y="470" text-anchor="end">“find every caller of applyDiscount”</text>
+        <text class="lbl" x="610" y="505">Subagent · fresh context</text>
+        <rect x="610" y="520" width="700" height="80" fill="url(#hatch4)" stroke="#1F4FBF" stroke-width="2"/>
+        <rect x="610" y="520" width="560" height="80" class="hlrect"/>
+        <text class="mono" x="890" y="567" text-anchor="middle">40 files read · 25 greps · dead ends</text>
+      </g>
+      <g data-step="2">
+        <path class="arr c" d="M1180 520 C 1180 460, 600 450, 560 382" marker-end="url(#ah4)"/>
+        <rect x="500" y="295" width="110" height="80" fill="#1F4FBF"/>
+        <text class="mono" x="555" y="342" text-anchor="middle" style="fill:#FBFCFD">summary</text>
+        <text class="bt" x="80" y="700">The main context grows by <tspan font-weight="600">one summary</tspan>, not by 40 files.</text>
+        <text class="bt dim" x="80" y="745">A fresh subagent knows only its prompt. A <tspan fill="#1F4FBF">fork</tspan> starts with a copy of the conversation so far.</text>
+      </g>
+    </svg>
+    <div class="credit">Source: Claude Code docs, “How Claude Code works” and “Subagents”.</div>
+  </section>
+
+  <!-- Slide 11: safety -->
+  <section class="slide quiet" data-slide="safety">
+    <div class="hd">
+      <div class="h-eyebrow">3 · How you control it</div>
+      <h2 class="h-title">What stands between a request and your <i>machine</i></h2>
+    </div>
+    <div class="pipe2">
+      <div class="st"><span class="ck">Rules + mode</span><b>Permissions</b><span class="when">every tool call</span>
+        <p>Checked <b style="font:600 1em var(--body)">deny → ask → allow</b>; first match wins, so an allow can't override a deny.</p>
+        <p><code>Bash(npm run *)</code> · <code>Read(./.env)</code></p>
+        <p>Enforced by the harness: CLAUDE.md can't grant access.</p></div>
+      <span class="ar">→</span>
+      <div class="st"><span class="ck">Auto mode</span><b>Classifier</b><span class="when">only in auto mode</span>
+        <p>A second Claude model (Sonnet 5 by default) approves or blocks each risky action instead of asking you.</p>
+        <p>Override: <code>CLAUDE_CODE_AUTO_MODE_MODEL</code></p></div>
+      <span class="ar">→</span>
+      <div class="st"><span class="ck">Sandbox</span><b>Isolation</b><span class="when">Bash, if enabled</span>
+        <p>OS-enforced: Seatbelt on macOS, bubblewrap on Linux. Writes only inside the project; network only through a proxy that asks about new domains.</p>
+        <p>Covers child processes. Cut prompts by <b style="font:600 1em var(--body)">84%</b> internally.</p></div>
+      <span class="ar">→</span>
+      <div class="st run"><span class="ck" style="color:#AFC6F2">Then</span><b>Runs</b>
+        <p>Undo with <code>Esc Esc</code> or <code>/rewind</code>: edit-tool changes only. Not a file only Bash changed, not a deploy.</p></div>
+    </div>
+    <div class="outcome wide" data-step="1"><span class="k">Defense in depth</span>Rules check <b>what</b> Claude asks for; the classifier judges <b>whether it fits your intent</b>; the sandbox limits <b>what a command can reach</b>, even if both said yes.</div>
+    <div class="credit">Source: Claude Code docs, “Configure permissions”, “Permission modes”, “Checkpointing”; Anthropic engineering, “Claude Code sandboxing”.</div>
+  </section>
+
+  <!-- Slide 12: inside the classifier -->
+  <section class="slide quiet" data-slide="classifier">
+    <div class="hd">
+      <div class="h-eyebrow">3 · How you control it · auto mode</div>
+      <h2 class="h-title">Inside the auto-mode <i>classifier</i></h2>
+    </div>
+    <div class="clf big">
+            <div class="col"><h4>What it sees</h4>
+        <p><span class="yes">✓</span> your messages · <span class="yes">✓</span> the tool calls</p><p><span class="no">✗</span> Claude's own text · <span class="no">✗</span> tool outputs</p>
+        <p><b>Reasoning-blind</b> on purpose: the agent can't argue it into a yes, and text injected into a file or web page never reaches it.</p></div>
+      <div class="col"><h4>How it decides</h4>
+        <p><b>1.</b> One token, “yes, block” or “no”, told to err toward blocking.</p>
+        <p><b>2.</b> Only if flagged: the same input again, with step-by-step reasoning.</p>
+        <p>Skipped: reads, searches, in-project edits, your allow rules.</p></div>
+      <div class="col"><h4>How well, and the limits</h4>
+        <p><span class="num">0.4%</span>normal actions wrongly blocked</p>
+        <p><span class="num">17%</span>real overeager actions missed: “the honest number”</p>
+        <p>3 blocks in a row or 20 total: back to asking you. Local, non-Claude model: no auto mode, starts in Manual.</p></div>
+    </div>
+    <div class="outcome wide" data-step="1"><span class="k">Which model</span>Sonnet 5 by default, or <code>CLAUDE_CODE_AUTO_MODE_MODEL</code>. If your provider can't serve it, every checked action is denied: never allowed unchecked.</div>
+    <div class="credit">Source: Anthropic engineering, “How we built Claude Code auto mode” (numbers from when it ran on Sonnet 4.6); Claude Code docs, “Permission modes”.</div>
+  </section>
+
+  <!-- Slide 13: finale, part 1: tools with limits -->
+  <section class="slide quiet" data-slide="mini-tools">
+    <div class="hd">
+      <div class="h-eyebrow">Finale · a minimal tool-use loop</div>
+      <h2 class="h-title">Three tools, each with a <i>limit</i></h2>
+    </div>
+<pre class="code mid" style="width:58cqw">ROOT = pathlib.Path.cwd().resolve()
+
+<span class="k">def</span> inside(path):                    <span class="c"># only files in this folder</span>
+    p = (ROOT / path).resolve()
+    <span class="k">if</span> <span class="k">not</span> p.is_relative_to(ROOT): <span class="k">raise</span> ValueError(<span class="s">"outside the project"</span>)
+    <span class="k">return</span> p
+
+<span class="k">def</span> run_tests(a):                    <span class="c"># one fixed command, time limit</span>
+    r = subprocess.run([<span class="s">"npm"</span>, <span class="s">"test"</span>], capture_output=True,
+                       text=True, timeout=120)
+    <span class="k">return</span> f<span class="s">"exit code {r.returncode}\n"</span> + (r.stdout + r.stderr)[-4000:]
+
+<span class="k">def</span> read_file(a):                    <span class="c"># only inside the project</span>
+    <span class="k">return</span> inside(a[<span class="s">"path"</span>]).read_text()
+
+<span class="k">def</span> write_file(a):                   <span class="c"># asks you first</span>
+    <span class="k">if</span> input(f<span class="s">"Write {a['path']}? [y/N] "</span>) != <span class="s">"y"</span>:
+        <span class="k">return</span> <span class="s">"The user denied this."</span>
+    inside(a[<span class="s">"path"</span>]).write_text(a[<span class="s">"content"</span>])
+    <span class="k">return</span> <span class="s">"Written."</span></pre>
+    <div class="claims" style="left:66cqw; top:13cqw; gap:2cqw">
+      <p><b>No raw shell</b><code>run_tests</code> can only run <code>npm test</code>, for at most 2 minutes, and reports the exit code so the model can tell pass from fail.</p>
+      <p><b>Stays in the folder</b>Paths outside the project are refused.</p>
+      <p><b>Asks before writing</b>Say no, and the model is told “The user denied this.”</p>
+    </div>
+    <div class="credit">Excerpt of <a href="mini_claude_code.py">mini_claude_code.py</a> (tool schemas and error handling are in the file). Try it on <a href="demo_cart/">demo_cart/</a>.</div>
+  </section>
+
+  <!-- Slide 14: finale, part 2: the loop -->
+  <section class="slide quiet" data-slide="mini-loop">
+    <div class="hd">
+      <div class="h-eyebrow">Finale · a minimal tool-use loop</div>
+      <h2 class="h-title">The same loop, with a <i>turn limit</i></h2>
+    </div>
+<pre class="code mid" style="width:63cqw; font-size:1.25cqw; line-height:1.55; top:13cqw">messages = [{<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Fix the failing tests."</span>}]
+<span class="k">for</span> turn <span class="k">in</span> range(10):                                <span class="c"># turn limit</span>
+    r = client.messages.create(model=<span class="s">"claude-sonnet-5-5"</span>, max_tokens=8000,
+                               tools=tools, messages=messages)
+    messages.append({<span class="s">"role"</span>: <span class="s">"assistant"</span>, <span class="s">"content"</span>: r.content})
+    <span class="k">if</span> r.stop_reason != <span class="s">"tool_use"</span>:                   <span class="c"># no tool calls: done</span>
+        print(text(r)); <span class="k">break</span>
+    results = [{<span class="s">"type"</span>: <span class="s">"tool_result"</span>, <span class="s">"tool_use_id"</span>: b.id,
+                <span class="s">"content"</span>: run(b)}                    <span class="c"># run each tool call</span>
+               <span class="k">for</span> b <span class="k">in</span> r.content <span class="k">if</span> b.type == <span class="s">"tool_use"</span>]
+    messages.append({<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: results})   <span class="c"># feed results back</span>
+<span class="k">else</span>:
+    print(<span class="s">"Stopped: turn limit reached."</span>)</pre>
+    <div class="claims" style="left:70cqw; top:13cqw; gap:1.8cqw">
+      <p><b>Everything you just saw</b>Ask → check → run → result, until the model stops asking, or 10 turns pass.</p>
+      <div data-step="1" style="display:grid; gap:.6cqw">
+        <p><b>What's still missing is the harness</b></p>
+        <ul style="margin:0; font:400 1.25cqw/1.45 var(--body)">
+          <li>Compaction, memory, sessions</li>
+          <li>Prompt caching</li>
+          <li>Subagents, skills, MCP</li>
+          <li>Sandbox, rewind</li>
+          <li>Streaming, and <code>Esc</code> to interrupt</li>
+          <li>A system prompt and tool descriptions tuned so the model uses the tools well</li>
+        </ul>
+        <p><span class="hand">That's where the real engineering is.</span></p>
+      </div>
+    </div>
+    <div class="credit">Anthropic Python SDK. Full file: <a href="mini_claude_code.py">mini_claude_code.py</a>; run it inside <a href="demo_cart/">demo_cart/</a> (set ANTHROPIC_API_KEY; setup in the file header).</div>
+  </section>
+
+  <!-- Slide 15: closing -->
+  <section class="slide" data-slide="closing">
+    <div class="closing">
+      <div class="h-eyebrow">Back to the failing tests</div>
+      <div class="pass">$ npm test → <span class="good">5 passed</span>, 0 failed</div>
+      <h2 class="h-title">The model <i>thinks</i>. The harness decides <span class="hl">what it sees</span> and <span class="hl">what it can touch</span>.</h2>
+    </div>
+  </section>
+
+  <!-- Slide 16: sources -->
+  <section class="slide quiet" data-slide="sources">
+    <div class="hd">
+      <div class="h-eyebrow">Sources</div>
+      <h2 class="h-title">Read <i>more</i></h2>
+    </div>
+    <div class="srcs">
+      <div>
+        <h3>Official · Anthropic</h3>
+        <ul>
+          <li><a href="https://code.claude.com/docs/en/how-claude-code-works" target="_blank" rel="noopener">How Claude Code works<span>code.claude.com/docs/en/how-claude-code-works</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/context-window" target="_blank" rel="noopener">Explore the context window<span>code.claude.com/docs/en/context-window</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/memory" target="_blank" rel="noopener">How Claude remembers your project<span>code.claude.com/docs/en/memory</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/checkpointing" target="_blank" rel="noopener">Checkpointing<span>code.claude.com/docs/en/checkpointing</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/model-config" target="_blank" rel="noopener">Model configuration (auto-compact)<span>code.claude.com/docs/en/model-config</span></a></li>
+          <li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Effective context engineering for AI agents<span>anthropic.com/engineering</span></a></li>
+          <li><a href="https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills" target="_blank" rel="noopener">Equipping agents with Agent Skills<span>anthropic.com/engineering</span></a></li>
+          <li><a href="https://www.anthropic.com/engineering/claude-code-auto-mode" target="_blank" rel="noopener">How we built Claude Code auto mode<span>anthropic.com/engineering</span></a></li>
+          <li><a href="https://www.anthropic.com/engineering/claude-code-sandboxing" target="_blank" rel="noopener">Claude Code sandboxing<span>anthropic.com/engineering</span></a></li>
+                          <li><a href="https://code.claude.com/docs/en/permissions" target="_blank" rel="noopener">Configure permissions<span>code.claude.com/docs/en/permissions</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/permission-modes" target="_blank" rel="noopener">Permission modes (auto mode)<span>code.claude.com/docs/en/permission-modes</span></a></li>
+          <li><a href="https://code.claude.com/docs/en/sub-agents" target="_blank" rel="noopener">Subagents<span>code.claude.com/docs/en/sub-agents</span></a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Research + community (unofficial)</h3>
+        <ul>
+          <li><a href="https://arxiv.org/abs/2604.14228" target="_blank" rel="noopener">Dive into Claude Code, Liu et al. 2026<span>arxiv.org/abs/2604.14228</span></a></li>
+          <li><a href="https://claude-code.program.repair/" target="_blank" rel="noopener">Claude Code Learning: Deep Dive<span>claude-code.program.repair</span></a></li>
+          <li><a href="https://github.com/Windy3f3f3f3f/how-claude-code-works" target="_blank" rel="noopener">how-claude-code-works<span>github.com/Windy3f3f3f3f/how-claude-code-works</span></a></li>
+</ul>
+        <h3 style="margin-top:1.6cqw">Companion code</h3>
+        <ul>
+          <li><a href="mini_claude_code.py" target="_blank" rel="noopener">mini_claude_code.py<span>the finale loop, runnable</span></a></li>
+          <li><a href="demo_cart/" target="_blank" rel="noopener">demo_cart/<span>the toy cart: npm test</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="counter"></div>
+<div id="hint" class="ui">→ / click next · ← back · F fullscreen</div>
+<div id="nav" class="ui"><button id="prev" aria-label="Previous">←</button><button id="next" aria-label="Next">→</button></div>
+
+<script>
+// Custom slide controllers, keyed by data-slide: { enter(dir), leave(), step() -> true if consumed, back() -> true if consumed, key(e) -> true if consumed }
+const controllers = {};
+
+// Generic builder for slides without their own controller: reveals [data-step] elements in order
+function stepper(slide) {
+  const els = [...slide.querySelectorAll("[data-step]")];
+  const ons = [...slide.querySelectorAll("[data-on]")];
+  const max = Math.max(0, ...[...els.map(e => +e.dataset.step), ...ons.map(e => +e.dataset.on)].filter(Number.isFinite));
+  let k = 0;
+  // data-step: hidden until step n. data-on: gets class "on" from step n (for moves, not reveals). Listeners can watch the "k" event.
+  const render = () => {
+    els.forEach(e => e.classList.toggle("pending", +e.dataset.step > k));
+    ons.forEach(e => e.classList.toggle("on", +e.dataset.on <= k));
+    slide.dispatchEvent(new CustomEvent("k", { detail: k }));
+  };
+  return {
+    enter(dir) { k = dir < 0 ? max : 0; render(); },
+    step() { if (k >= max) return false; k++; render(); return true; },
+    back() { if (k === 0) return false; k--; render(); return true; },
+  };
+}
+document.querySelectorAll(".slide").forEach(sl => { if (!controllers[sl.dataset.slide]) controllers[sl.dataset.slide] = stepper(sl); });
+
+// Loop slide: only the lines for the current step stay highlighted
+document.querySelector('[data-slide="loop"]').addEventListener("k", e => {
+  document.querySelectorAll('[data-slide="loop"] .ln').forEach(l => l.classList.toggle("on", +l.dataset.on === e.detail));
+});
+
+/* ---------- Deck navigation ---------- */
+const slides = [...document.querySelectorAll(".slide")];
+let cur = 0;
+const counter = document.getElementById("counter");
+const mainCount = slides.filter(s => !s.hasAttribute("data-appendix")).length;
+const ctl = i => controllers[slides[i].dataset.slide];
+function go(i) {
+  if (i < 0 || i >= slides.length) return;
+  const dir = i < cur ? -1 : 1;
+  ctl(cur)?.leave?.();
+  slides[cur].classList.remove("current");
+  cur = i;
+  document.body.classList.add("instant");
+  ctl(cur)?.enter?.(dir);
+  slides[cur].classList.add("current");
+  void document.body.offsetWidth;
+  document.body.classList.remove("instant");
+  const ap = slides[cur].hasAttribute("data-appendix");
+  counter.textContent = ap ? `Appendix ${String.fromCharCode(65 + cur - mainCount)}` : `${cur + 1} / ${mainCount}`;
+  try { history.replaceState(null, "", "#" + (cur + 1)); } catch {}
+}
+const next = () => { if (!ctl(cur)?.step?.()) go(cur + 1); };
+const prev = () => { if (!ctl(cur)?.back?.()) go(cur - 1); };
+addEventListener("keydown", e => {
+  const c = ctl(cur);
+  if (c?.key?.(e)) { e.preventDefault(); return; }
+  if (e.key === "Enter" && e.target.closest?.("a, button")) return;  // let focused links and buttons handle Enter
+  if (e.key === " " && e.target.closest?.("a, button")) return;
+  if (["ArrowRight", "PageDown", "Enter"].includes(e.key) || (e.key === " " && !e.shiftKey)) { e.preventDefault(); next(); }
+  else if (["ArrowLeft", "PageUp"].includes(e.key) || (e.key === " " && e.shiftKey)) { e.preventDefault(); prev(); }
+  else if (e.key === "Home") { e.preventDefault(); go(0); }
+  else if (e.key === "End") { e.preventDefault(); go(slides.length - 1); }
+  else if (e.key.toLowerCase() === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+});
+document.getElementById("next").addEventListener("click", e => { e.stopPropagation(); next(); });
+document.getElementById("prev").addEventListener("click", e => { e.stopPropagation(); prev(); });
+// Click anywhere advances, except on links and buttons, or when text is selected
+addEventListener("click", e => {
+  if (e.button !== 0 || e.target.closest("a, button")) return;
+  if (String(getSelection?.() || "").length) return;
+  next();
+});
+
+const ui = [...document.querySelectorAll(".ui")];
+let hintT;
+const showUI = () => { ui.forEach(u => u.classList.remove("gone")); clearTimeout(hintT); hintT = setTimeout(() => ui.forEach(u => u.classList.add("gone")), 3000); };
+addEventListener("mousemove", showUI);
+showUI();
+
+const fromHash = () => Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+addEventListener("hashchange", () => { const i = fromHash(); if (i !== cur) go(i); });
+go(fromHash());
+</script>
+</body>
+</html>
