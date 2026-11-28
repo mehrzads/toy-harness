@@ -158,20 +158,6 @@ svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
 .pipe2 .st.run b, .pipe2 .st.run p { color: var(--paper); }
 .pipe2 .st.run code { color: #AFC6F2; }
 .pipe2 .ar { align-self: center; font: 400 1.8cqw var(--display); color: var(--pencil); }
-.clf { position: absolute; left: 5cqw; right: 5cqw; top: 33.6cqw; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.2cqw; }
-.clf.big { top: 13cqw; gap: 1.6cqw; }
-.clf.big .col { padding: 1.4cqw 1.6cqw; gap: .7cqw; }
-.clf.big h4 { font-size: 1.5cqw; }
-.clf.big p { font-size: 1.32cqw; }
-.clf.big .num { font-size: 2.4cqw; }
-.clf .hd2 { grid-column: 1 / -1; margin-bottom: -.4cqw; font: 500 .95cqw var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--cobalt); }
-.clf .col { background: var(--sheet); border: 1px solid var(--grid-major); border-top: .3cqw solid var(--cobalt); padding: .8cqw 1.2cqw; display: grid; gap: .35cqw; align-content: start; }
-.clf h4 { margin: 0; font: 600 1.15cqw var(--body); }
-.clf p, .clf li { margin: 0; font: 400 1.05cqw/1.42 var(--body); }
-.clf ul { margin: 0; padding-left: 1.1cqw; display: grid; gap: .25cqw; }
-.clf .yes { color: #1E7A46; font-weight: 600; } .clf .no { color: #B4232F; font-weight: 600; }
-.clf code { font: 500 .92em var(--mono); color: var(--cobalt); }
-.clf .num { font: 400 1.7cqw/1 var(--display); color: var(--ink); margin-right: .4cqw; }
 
 /* Sources */
 .srcs { position: absolute; left: 5cqw; right: 5cqw; top: 12.5cqw; display: grid; grid-template-columns: 2fr 1fr; gap: 1.6cqw 3cqw; }
@@ -480,30 +466,7 @@ svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
     <div class="credit">Source: Claude Code docs, “Configure permissions”, “Permission modes”, “Checkpointing”; Anthropic engineering, “Claude Code sandboxing”.</div>
   </section>
 
-  <!-- Slide 12: inside the classifier -->
-  <section class="slide quiet" data-slide="classifier">
-    <div class="hd">
-      <div class="h-eyebrow">3 · How you control it · auto mode</div>
-      <h2 class="h-title">Inside the auto-mode <i>classifier</i></h2>
-    </div>
-    <div class="clf big">
-            <div class="col"><h4>What it sees</h4>
-        <p><span class="yes">✓</span> your messages · <span class="yes">✓</span> the tool calls</p><p><span class="no">✗</span> Claude's own text · <span class="no">✗</span> tool outputs</p>
-        <p><b>Reasoning-blind</b> on purpose: the agent can't argue it into a yes, and text injected into a file or web page never reaches it.</p></div>
-      <div class="col"><h4>How it decides</h4>
-        <p><b>1.</b> One token, “yes, block” or “no”, told to err toward blocking.</p>
-        <p><b>2.</b> Only if flagged: the same input again, with step-by-step reasoning.</p>
-        <p>Skipped: reads, searches, in-project edits, your allow rules.</p></div>
-      <div class="col"><h4>How well, and the limits</h4>
-        <p><span class="num">0.4%</span>normal actions wrongly blocked</p>
-        <p><span class="num">17%</span>real overeager actions missed: “the honest number”</p>
-        <p>3 blocks in a row or 20 total: back to asking you. Local, non-Claude model: no auto mode, starts in Manual.</p></div>
-    </div>
-    <div class="outcome wide" data-step="1"><span class="k">Which model</span>Sonnet 5 by default, or <code>CLAUDE_CODE_AUTO_MODE_MODEL</code>. If your provider can't serve it, every checked action is denied: never allowed unchecked.</div>
-    <div class="credit">Source: Anthropic engineering, “How we built Claude Code auto mode” (numbers from when it ran on Sonnet 4.6); Claude Code docs, “Permission modes”.</div>
-  </section>
-
-  <!-- Slide 13: finale, part 1: tools with limits -->
+  <!-- Slide 12: finale, part 1: tools with limits -->
   <section class="slide quiet" data-slide="mini-tools">
     <div class="hd">
       <div class="h-eyebrow">Finale · a minimal tool-use loop</div>
@@ -537,7 +500,7 @@ svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
     <div class="credit">Excerpt of <a href="mini_claude_code.py">mini_claude_code.py</a> (tool schemas and error handling are in the file). Try it on <a href="demo_cart/">demo_cart/</a>.</div>
   </section>
 
-  <!-- Slide 14: finale, part 2: the loop -->
+  <!-- Slide 13: finale, part 2: the loop -->
   <section class="slide quiet" data-slide="mini-loop">
     <div class="hd">
       <div class="h-eyebrow">Finale · a minimal tool-use loop</div>
@@ -574,7 +537,7 @@ svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
     <div class="credit">Anthropic Python SDK. Full file: <a href="mini_claude_code.py">mini_claude_code.py</a>; run it inside <a href="demo_cart/">demo_cart/</a> (set ANTHROPIC_API_KEY; setup in the file header).</div>
   </section>
 
-  <!-- Slide 15: closing -->
+  <!-- Slide 14: closing -->
   <section class="slide" data-slide="closing">
     <div class="closing">
       <div class="h-eyebrow">Back to the failing tests</div>
@@ -583,7 +546,7 @@ svg .note { font: 600 31px var(--hand); fill: var(--cobalt); }
     </div>
   </section>
 
-  <!-- Slide 16: sources -->
+  <!-- Slide 15: sources -->
   <section class="slide quiet" data-slide="sources">
     <div class="hd">
       <div class="h-eyebrow">Sources</div>

@@ -6,7 +6,7 @@ import anthropic, pathlib, subprocess
 client = anthropic.Anthropic()
 ROOT = pathlib.Path.cwd().resolve()
 
-# ---- The tools (slide 13) ----
+# ---- The tools (slide 12) ----
 def inside(path):                    # only files in this folder
     p = (ROOT / path).resolve()
     if not p.is_relative_to(ROOT): raise ValueError("outside the project")
@@ -42,7 +42,7 @@ def run(b):                          # run one tool call, never crash the loop
 def text(r):
     return "".join(b.text for b in r.content if b.type == "text")
 
-# ---- The loop (slide 14) ----
+# ---- The loop (slide 13) ----
 messages = [{"role": "user", "content": "Fix the failing tests."}]
 for turn in range(10):                                # turn limit
     r = client.messages.create(model="claude-sonnet-5-5", max_tokens=8000,
